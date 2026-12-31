@@ -70,6 +70,15 @@ input[type=range]{width:100%;min-width:0;margin:0;accent-color:var(--accent)}
 .big{font-size:19px!important}
 
 .scroll{overflow-x:auto}
+/* 不要設標準的 scrollbar-width／scrollbar-color：Chrome 一旦認得它們，
+   就會忽略下面的 ::-webkit-scrollbar 規則，捲軸又變回看不見的 overlay。 */
+/* macOS 預設是 overlay 捲軸（平常隱形），使用者會不知道圖還能往右捲。
+   明確給高度讓它常駐顯示。 */
+.scroll::-webkit-scrollbar{height:11px}
+.scroll::-webkit-scrollbar-track{background:transparent}
+.scroll::-webkit-scrollbar-thumb{background:var(--line);border-radius:99px;
+  border:3px solid var(--card)}
+.scroll::-webkit-scrollbar-thumb:hover{background:var(--mut)}
 svg{display:block}
 .lgd{display:flex;flex-wrap:wrap;gap:13px;font-size:12px;color:var(--mut);margin-top:10px}
 .lgd i{display:inline-block;width:20px;height:9px;border-radius:2px;margin-right:5px;
@@ -153,7 +162,7 @@ code{background:var(--chip);padding:1px 5px;border-radius:4px;font-size:12px;
 </div>
 
 <div class="card">
-  <h2>目前讀數（最後一根 K 棒）</h2>
+  <h2 id="roHead">目前讀數（最後一根 K 棒）</h2>
   <div class="grid3">
     <div class="panel"><div class="hd"><span>價格</span><span id="hdsym">—</span></div>
       <div class="kv" id="roPrice"></div></div>
@@ -314,8 +323,12 @@ function el(t,at){const n=document.createElementNS(NS,t);for(const k in at)n.set
 function txt(n,s){n.textContent=s;return n;}
 let VIEW=null;
 
-function draw(){
+function draw(keepScroll){
   const D=compute(), svg=document.getElementById('chart');
+  // 捲動位置：換資料集（代號／週期／區間）後要看**最新**那一端，不是最舊；
+  // 只是拉滑桿時則維持原本距右緣的距離，圖才不會在手上亂跳。
+  const sc = svg.parentNode && svg.parentNode.classList.contains('scroll') ? svg.parentNode : null;
+  const keepRight = sc ? (sc.scrollWidth - sc.scrollLeft - sc.clientWidth) : 0;
   while(svg.firstChild) svg.removeChild(svg.firstChild);
   const idx=[]; for(let i=D.from;i<D.bars.length;i++) idx.push(i);
   const n=idx.length;
@@ -466,6 +479,12 @@ function draw(){
 
   svg.appendChild(el('rect',{x:0,y:0,width:W,height:H,fill:'transparent'}));
   renderReadout(D,dec); renderCciTable(D); renderTdTable(D,dec);
+
+  if(sc){
+    // scrollLeft 設過頭會自動夾到最大值，所以直接給 scrollWidth 就是「捲到底（最新）」
+    sc.scrollLeft = keepScroll ? Math.max(0, sc.scrollWidth - sc.clientWidth - keepRight)
+                               : sc.scrollWidth;
+  }
 }
 
 /* ---------- 讀數卡 ---------- */
@@ -475,8 +494,12 @@ function cell(k,v,cls,span){return '<div'+(span?' style="grid-column:1/-1"':'')+
   '><div class="k">'+k+'</div><div class="n'+(cls?' '+cls:'')+'">'+v+'</div></div>';}
 function col(v){return v>=0?'var(--up)':'var(--dn)';}
 
-function renderReadout(D,dec){
-  const i=D.bars.length-1, r=D.bars[i], b=D.band[i], c=D.cci[i];
+function renderReadout(D,dec,at){
+  const live = at!=null && at!==D.bars.length-1;   // 游標停在非最後一根
+  const i = at==null ? D.bars.length-1 : at;
+  const hd=document.getElementById('roHead');
+  if(hd) hd.textContent = live ? '游標所在這一根（移開回到最後一根）' : '目前讀數（最後一根 K 棒）';
+  const r=D.bars[i], b=D.band[i], c=D.cci[i];
   const prev = D.bars[i-1] ? D.bars[i-1][4] : null;
   const chg = prev==null ? null : (r[4]/prev-1)*100;
   document.getElementById('hdsym').textContent = S.sym+'　'+r[0];
@@ -501,9 +524,9 @@ function renderReadout(D,dec){
     ? (c[0]>c[2] ? '<span style="color:var(--up)">A 在 SMA 之上</span>'
                  : '<span style="color:var(--dn)">A 在 SMA 之下</span>') : '—';
   let lastSig='—', k=-1;
-  for(let q=D.bars.length-1;q>=0;q--){ if(D.cci[q]&&D.cci[q][3]){k=q;break;} }
+  for(let q=i;q>=0;q--){ if(D.cci[q]&&D.cci[q][3]){k=q;break;} }
   if(k>=0) lastSig = (D.cci[k][3]===1?'<span class="tag b">金叉</span> ':'<span class="tag s">死叉</span> ')+
-    D.bars[k][0]+'（'+(D.bars.length-1-k)+' 根前）';
+    D.bars[k][0]+'（'+(i-k)+' 根前）';
   document.getElementById('hdcci').innerHTML = (c && c[0]!=null)
     ? (c[0]>100?'超買區':c[0]<-100?'超賣區':'±100 之間') : '—';
   document.getElementById('roCci').innerHTML = !c ? cell('資料不足','—') :
@@ -552,8 +575,11 @@ function renderTdTable(D,dec){
 const tip=document.getElementById('tip');
 const chart=document.getElementById('chart');
 
-function hideXH(){ if(VIEW&&VIEW.xh) VIEW.xh.g.setAttribute('visibility','hidden');
-  tip.style.display='none'; }
+function hideXH(){
+  if(VIEW&&VIEW.xh) VIEW.xh.g.setAttribute('visibility','hidden');
+  tip.style.display='none';
+  if(VIEW) renderReadout(VIEW.D, VIEW.dec);   // 讀數卡回到最後一根
+}
 
 function moveXH(j){
   if(!VIEW||!VIEW.xh) return;
@@ -582,6 +608,7 @@ function showAt(clientX, clientY, touch){
   moveXH(j);
   const i=VIEW.idx[j], D=VIEW.D, r=D.bars[i], b=D.band[i], t=D.td[i], c=D.cci[i];
   const dp = Math.abs(r[4])>=1000?0:2;
+  renderReadout(D, VIEW.dec, i);   // 上方三張卡跟著游標走，比小小的提示框好讀
   let s=S.sym+'　'+r[0]+'\n開 '+fmt(r[1],dp)+'　高 '+fmt(r[2],dp)+
     '\n低 '+fmt(r[3],dp)+'　收 '+fmt(r[4],dp)+'\n量 '+(r[5]/1e6).toFixed(2)+'M';
   if(b) s+='\n短線帶 '+fmt(b.sd,2)+' ～ '+fmt(b.su,2)+'\n長線帶 '+fmt(b.ld,2)+' ～ '+fmt(b.lu,2)+
@@ -653,7 +680,7 @@ segBind('th',null,b=>{
   inp.addEventListener('input',()=>{
     S[id]=parseFloat(inp.value);
     document.getElementById(vid).textContent=S[id].toFixed(dp);
-    draw();});});
+    draw(true);});});
 
 setSym(S.sym) || draw();
 </script></div>
