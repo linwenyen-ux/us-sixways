@@ -1,0 +1,15 @@
+{
+  "name": "美股戰情圖 通道·CCI·TD",
+  "short_name": "戰情圖",
+  "description": "17 檔美股：雙週期波動通道、CCI_A(55) 與 SMA(20)、TD 序列",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#16161a",
+  "theme_color": "#16161a",
+  "icons": [
+    {"src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}
+  ]
+}
